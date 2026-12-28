@@ -1,0 +1,28 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum StatusDesafio {
+  PENDENTE
+  GUARDADO
+}
+
+model DesafioNumero {
+  numero     Int           @id
+  valor      Int
+  status     StatusDesafio @default(PENDENTE)
+  guardadoEm DateTime?
+  canal      String?       // "WEB" | "TELEGRAM"
+  nota       String?
+  updatedAt  DateTime      @updatedAt
+
+  @@map("desafio_numeros")
+}
