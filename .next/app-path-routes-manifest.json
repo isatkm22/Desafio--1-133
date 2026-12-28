@@ -1,9 +1,0 @@
-{
-  "/_global-error/page": "/_global-error",
-  "/_not-found/page": "/_not-found",
-  "/api/desafio/[numero]/route": "/api/desafio/[numero]",
-  "/api/desafio/route": "/api/desafio",
-  "/api/telegram/route": "/api/telegram",
-  "/manifest.webmanifest/route": "/manifest.webmanifest",
-  "/page": "/"
-}
