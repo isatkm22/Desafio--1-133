@@ -63,6 +63,13 @@ export default function HomePage() {
   const [authEnviando, setAuthEnviando] = useState(false);
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [saindo, setSaindo] = useState(false);
+  const [editandoPerfil, setEditandoPerfil] = useState(false);
+  const [editNome, setEditNome] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [senhaAtual, setSenhaAtual] = useState("");
+  const [novaSenha, setNovaSenha] = useState("");
+  const [salvandoPerfil, setSalvandoPerfil] = useState(false);
+  const [erroPerfil, setErroPerfil] = useState<string | null>(null);
 
   const [desafios, setDesafios] = useState<DesafioResumoLista[]>([]);
   const [challengeIdAtivo, setChallengeIdAtivo] = useState("");
@@ -209,6 +216,58 @@ export default function HomePage() {
       dispararToast("Não foi possível sair.", "info");
     } finally {
       setSaindo(false);
+    }
+  }
+
+  function abrirEdicaoPerfil() {
+    setEditNome(usuario?.name ?? "");
+    setEditEmail(usuario?.email ?? "");
+    setSenhaAtual("");
+    setNovaSenha("");
+    setErroPerfil(null);
+    setEditandoPerfil(true);
+  }
+
+  async function salvarPerfil(e: FormEvent) {
+    e.preventDefault();
+    setErroPerfil(null);
+    setSalvandoPerfil(true);
+    try {
+      const body: {
+        name: string;
+        email: string;
+        currentPassword?: string;
+        newPassword?: string;
+      } = {
+        name: editNome,
+        email: editEmail,
+      };
+      if (senhaAtual || novaSenha) {
+        body.currentPassword = senhaAtual;
+        body.newPassword = novaSenha;
+      }
+
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErroPerfil(data.error ?? "Não foi possível editar o perfil.");
+        return;
+      }
+
+      setUsuario(data.user ?? null);
+      setEditandoPerfil(false);
+      setSenhaAtual("");
+      setNovaSenha("");
+      dispararToast("Perfil atualizado!", "info");
+    } catch (err) {
+      console.error("Erro ao editar perfil:", err);
+      setErroPerfil("Não foi possível editar o perfil.");
+    } finally {
+      setSalvandoPerfil(false);
     }
   }
 
@@ -545,6 +604,13 @@ export default function HomePage() {
                 </div>
                 <button
                   type="button"
+                  onClick={abrirEdicaoPerfil}
+                  className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-cyan-500/10 hover:text-cyan-300"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
                   onClick={sair}
                   disabled={saindo}
                   className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
@@ -555,6 +621,64 @@ export default function HomePage() {
             )}
           </div>
         </header>
+
+        {editandoPerfil && (
+          <form
+            onSubmit={salvarPerfil}
+            className="space-y-3 rounded-2xl border border-cyan-400/25 bg-slate-900/70 p-4 backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-cyan-200">Editar perfil</h2>
+              <button
+                type="button"
+                onClick={() => setEditandoPerfil(false)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Fechar
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                type="text"
+                value={editNome}
+                onChange={(e) => setEditNome(e.target.value)}
+                placeholder="Nome"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+              <input
+                type="email"
+                required
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
+                placeholder="E-mail"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+              <input
+                type="password"
+                value={senhaAtual}
+                onChange={(e) => setSenhaAtual(e.target.value)}
+                placeholder="Senha atual (para trocar senha)"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+              <input
+                type="password"
+                minLength={6}
+                value={novaSenha}
+                onChange={(e) => setNovaSenha(e.target.value)}
+                placeholder="Nova senha (mín. 6 caracteres)"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+            </div>
+            {erroPerfil && <p className="text-xs text-rose-400">{erroPerfil}</p>}
+            <button
+              type="submit"
+              disabled={salvandoPerfil}
+              className="rounded-xl bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+            >
+              {salvandoPerfil ? "Salvando..." : "Salvar perfil"}
+            </button>
+          </form>
+        )}
 
         {/* Seletor de desafios */}
         {desafios.length > 0 && (
