@@ -38,6 +38,7 @@ export async function GET(req: Request) {
       numero: entry.dayNumber,
       valor,
       status: guardado ? ("GUARDADO" as const) : ("PENDENTE" as const),
+      markedAt: entry.markedAt?.toISOString() ?? null,
     };
   });
 
@@ -51,6 +52,15 @@ export async function GET(req: Request) {
     itens.length > 0 && guardados.length === itens.length
       ? ("COMPLETED" as const)
       : challenge.status;
+  const historico = challenge.entries
+    .filter((entry) => MARKED_SOURCES.has(entry.source) && entry.markedAt)
+    .sort((a, b) => (b.markedAt?.getTime() ?? 0) - (a.markedAt?.getTime() ?? 0))
+    .slice(0, 10)
+    .map((entry) => ({
+      numero: entry.dayNumber,
+      valor: Number(entry.amount),
+      markedAt: entry.markedAt?.toISOString() ?? null,
+    }));
 
   return NextResponse.json(
     {
@@ -68,6 +78,7 @@ export async function GET(req: Request) {
         percentual,
       },
       itens,
+      historico,
     },
     { headers: { "Cache-Control": "no-store" } }
   );

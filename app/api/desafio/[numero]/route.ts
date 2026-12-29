@@ -123,8 +123,8 @@ export async function PATCH(req: Request, context: RouteContext) {
   await prisma.challengeEntry.update({
     where: { id: item.id },
     data: guardado
-      ? { source: "SEED", note: null }
-      : { source: "WEB", createdAt: new Date() },
+      ? { source: "SEED", note: null, markedAt: null }
+      : { source: "WEB", createdAt: new Date(), markedAt: new Date() },
   });
 
   return NextResponse.json(

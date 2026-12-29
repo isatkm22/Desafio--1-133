@@ -57,6 +57,7 @@ model ChallengeEntry {
   note        String?
   source      String   @default("SEED") // "SEED" | "WEB" | "TELEGRAM"
   createdAt   DateTime @default(now())
+  markedAt    DateTime?
 
   challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)

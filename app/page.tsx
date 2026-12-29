@@ -1,11 +1,19 @@
 "use client";
 
+import confetti from "canvas-confetti";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type ItemDesafio = {
   numero: number;
   valor: number;
   status: "PENDENTE" | "GUARDADO";
+  markedAt?: string | null;
+};
+
+type DepositoHistorico = {
+  numero: number;
+  valor: number;
+  markedAt: string | null;
 };
 
 type ResumoDesafio = {
@@ -44,7 +52,16 @@ type ToastState = {
   id: number;
   texto: string;
   tipo: "ok" | "info";
+  acao?: "movimento";
 } | null;
+
+type DadosCelebracao = {
+  challengeId: string;
+  titulo: string;
+  inicio: number;
+  fim: number;
+  totalGuardado: number;
+};
 
 type Usuario = {
   id: string;
@@ -79,6 +96,8 @@ export default function HomePage() {
   const [desafios, setDesafios] = useState<DesafioResumoLista[]>([]);
   const [challengeIdAtivo, setChallengeIdAtivo] = useState("");
   const [itens, setItens] = useState<ItemDesafio[]>([]);
+  const [historico, setHistorico] = useState<DepositoHistorico[]>([]);
+  const [mostrarHistorico, setMostrarHistorico] = useState(false);
   const [resumo, setResumo] = useState<ResumoDesafio | null>(null);
   const [filtro, setFiltro] = useState<"TODOS" | "PENDENTE" | "GUARDADO">("TODOS");
   const [busca, setBusca] = useState("");
@@ -86,6 +105,15 @@ export default function HomePage() {
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [ultimoMarcado, setUltimoMarcado] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
+  const [ultimoMovimento, setUltimoMovimento] = useState<{
+    numero: number;
+    novoStatus: boolean;
+    titulo?: string;
+  } | null>(null);
+  const [modalCelebracaoAberto, setModalCelebracaoAberto] = useState(false);
+  const [dadosCelebracao, setDadosCelebracao] = useState<DadosCelebracao | null>(null);
+  const celebratedChallengeIdsRef = useRef(new Set<string>());
+  const previousStatusByChallengeRef = useRef(new Map<string, string>());
 
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editTitulo, setEditTitulo] = useState("");
@@ -105,9 +133,13 @@ export default function HomePage() {
   const [linkTelegram, setLinkTelegram] = useState<LinkTelegram | null>(null);
   const [gerandoLink, setGerandoLink] = useState(false);
 
-  function dispararToast(texto: string, tipo: "ok" | "info" = "ok") {
+  function dispararToast(
+    texto: string,
+    tipo: "ok" | "info" = "ok",
+    acao?: "movimento"
+  ) {
     const id = Date.now();
-    setToast({ id, texto, tipo });
+    setToast({ id, texto, tipo, acao });
     window.setTimeout(() => {
       setToast((atual) => (atual?.id === id ? null : atual));
     }, 2600);
@@ -162,6 +194,7 @@ export default function HomePage() {
       const data = await res.json();
       setResumo(data.resumo);
       setItens(data.itens ?? []);
+      setHistorico(data.historico ?? []);
       if (data.resumo?.challengeId) {
         setChallengeIdAtivo(data.resumo.challengeId);
       }
@@ -174,6 +207,26 @@ export default function HomePage() {
     carregar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const challengeId = resumo?.challengeId;
+    const status = resumo?.status;
+    if (!challengeId || !status) return;
+
+    const previousStatus = previousStatusByChallengeRef.current.get(challengeId);
+    if (previousStatus === undefined) {
+      previousStatusByChallengeRef.current.set(challengeId, status);
+      return;
+    }
+    if (
+      previousStatus !== "COMPLETED" &&
+      status === "COMPLETED" &&
+      !celebratedChallengeIdsRef.current.has(challengeId)
+    ) {
+      celebrarConclusao(challengeId, criarDadosCelebracao(challengeId));
+    }
+    previousStatusByChallengeRef.current.set(challengeId, status);
+  }, [resumo?.challengeId, resumo?.status]);
 
   useEffect(() => {
     function fecharMenu(event: MouseEvent) {
@@ -245,6 +298,59 @@ export default function HomePage() {
     } finally {
       setSaindo(false);
     }
+  }
+
+  function criarDadosCelebracao(challengeId: string): DadosCelebracao {
+    const totalAlvo = resumo?.totalAlvo ?? itens.reduce((acc, item) => acc + item.valor, 0);
+    return {
+      challengeId,
+      titulo: resumo?.titulo ?? "Desafio",
+      inicio: resumo?.inicio ?? itens[0]?.numero ?? 1,
+      fim: resumo?.fim ?? itens[itens.length - 1]?.numero ?? 133,
+      totalGuardado: totalAlvo,
+    };
+  }
+
+  function dispararFogos() {
+    const colors = ["#34d399", "#22d3ee", "#facc15", "#ffffff"];
+    const duration = 2500;
+    const end = Date.now() + duration;
+    const interval = window.setInterval(() => {
+      if (Date.now() > end) {
+        window.clearInterval(interval);
+        return;
+      }
+      confetti({
+        particleCount: 8,
+        angle: 60,
+        spread: 55,
+        origin: { x: 0, y: 0.65 },
+        colors,
+      });
+      confetti({
+        particleCount: 8,
+        angle: 120,
+        spread: 55,
+        origin: { x: 1, y: 0.65 },
+        colors,
+      });
+    }, 180);
+  }
+
+  function celebrarConclusao(challengeId: string, dados?: DadosCelebracao) {
+    if (!challengeId || celebratedChallengeIdsRef.current.has(challengeId)) return;
+    celebratedChallengeIdsRef.current.add(challengeId);
+    setDadosCelebracao(dados ?? criarDadosCelebracao(challengeId));
+    setModalCelebracaoAberto(true);
+    dispararFogos();
+  }
+
+  function abrirCelebracaoAtual() {
+    const challengeId = resumo?.challengeId || challengeIdAtivo;
+    if (!challengeId) return;
+    setDadosCelebracao(criarDadosCelebracao(challengeId));
+    setModalCelebracaoAberto(true);
+    dispararFogos();
   }
 
   function abrirEdicaoPerfil() {
@@ -406,6 +512,10 @@ export default function HomePage() {
   async function alternarNumero(numero: number) {
     const itemAtual = itens.find((i) => i.numero === numero);
     const vaiGuardar = itemAtual?.status !== "GUARDADO";
+    const vaiCompletar =
+      Boolean(itemAtual) &&
+      vaiGuardar &&
+      itens.every((i) => i.numero === numero || i.status === "GUARDADO");
 
     // Atualização otimista para resposta instantânea
     setOcupado(numero);
@@ -421,20 +531,56 @@ export default function HomePage() {
         : "";
       const res = await fetch(`/api/desafio/${numero}${query}`, { method: "PATCH" });
       if (res.ok) {
+        setUltimoMovimento({
+          numero,
+          novoStatus: vaiGuardar,
+          titulo: resumo?.titulo,
+        });
         if (vaiGuardar) {
           setUltimoMarcado(numero);
-          dispararToast(`Nº ${numero} guardado (R$ ${itemAtual?.valor ?? numero})`);
+          dispararToast(
+            `Nº ${numero} guardado (R$ ${itemAtual?.valor ?? numero})`,
+            "ok",
+            "movimento"
+          );
           window.setTimeout(() => setUltimoMarcado((v) => (v === numero ? null : v)), 700);
         } else {
-          dispararToast(`Nº ${numero} voltou para pendente`, "info");
+          dispararToast(
+            `Nº ${numero} voltou para pendente`,
+            "info",
+            "movimento"
+          );
         }
         await carregar(challengeIdAtivo);
+        if (vaiCompletar) {
+          const challengeId = challengeIdAtivo || resumo?.challengeId || "";
+          if (challengeId) {
+            celebrarConclusao(challengeId, {
+              challengeId,
+              titulo: resumo?.titulo ?? "Desafio",
+              inicio: resumo?.inicio ?? itens[0]?.numero ?? 1,
+              fim: resumo?.fim ?? itens[itens.length - 1]?.numero ?? 133,
+              totalGuardado:
+                resumo?.totalAlvo ??
+                itens.reduce((acc, item) => acc + item.valor, 0),
+            });
+          }
+        }
+
       } else {
         await carregar(challengeIdAtivo);
       }
     } finally {
       setOcupado(null);
     }
+  }
+
+  async function desfazerUltimoMovimento() {
+    if (!ultimoMovimento) return;
+    const numero = ultimoMovimento.numero;
+    await alternarNumero(numero);
+    setUltimoMovimento(null);
+    dispararToast("Ação desfeita.", "info");
   }
 
   async function sortearPendente() {
@@ -485,6 +631,14 @@ export default function HomePage() {
   });
 
   const percentual = resumo?.percentual ?? 0;
+  const mensal = itens.reduce<Record<string, number>>((acc, item) => {
+    if (item.status !== "GUARDADO" || !item.markedAt) return acc;
+    const mes = item.markedAt.slice(0, 7);
+    acc[mes] = (acc[mes] ?? 0) + item.valor;
+    return acc;
+  }, {});
+  const meses = Object.entries(mensal).sort(([a], [b]) => a.localeCompare(b));
+  const maxMes = Math.max(...meses.map(([, valor]) => valor), 1);
   const inicialPerfil = (
     usuario?.name?.trim() ||
     usuario?.email ||
@@ -671,7 +825,93 @@ export default function HomePage() {
         <div className="fixed right-4 bottom-5 z-50 flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-slate-900/90 px-4 py-2.5 text-sm font-medium text-emerald-200 shadow-2xl backdrop-blur-md animate-bounce">
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
           {toast.texto}
+          {toast.acao === "movimento" && ultimoMovimento && (
+            <button
+              type="button"
+              onClick={desfazerUltimoMovimento}
+              className="rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-2 py-1 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-400/20"
+            >
+              Desfazer
+            </button>
+          )}
         </div>
+      )}
+
+      {modalCelebracaoAberto && dadosCelebracao && (
+        <>
+          <style>{`
+            @keyframes celebrationIn {
+              from { opacity: 0; transform: scale(.94) translateY(12px); }
+              to { opacity: 1; transform: scale(1) translateY(0); }
+            }
+          `}</style>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setModalCelebracaoAberto(false);
+            }}
+          >
+          <div
+            className="w-full max-w-md rounded-3xl border border-emerald-400/25 bg-slate-950/95 p-6 text-center shadow-2xl shadow-emerald-950/40 backdrop-blur-xl"
+            style={{ animation: "celebrationIn .35s ease-out" }}
+          >
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-emerald-400 to-cyan-400 text-4xl shadow-[0_0_35px_rgba(52,211,153,0.35)] animate-bounce">
+              🏆
+            </div>
+            <h2 className="mt-5 text-2xl font-bold text-white">
+              Parabéns! Desafio concluído!
+            </h2>
+            <p className="mt-2 text-sm text-slate-400">
+              Você guardou todos os números deste ciclo.
+            </p>
+            <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-left">
+              <div className="font-semibold text-emerald-200">{dadosCelebracao.titulo}</div>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-400">
+                <div>
+                  Intervalo
+                  <div className="mt-0.5 text-sm font-semibold text-slate-200">
+                    {dadosCelebracao.inicio}–{dadosCelebracao.fim}
+                  </div>
+                </div>
+                <div>
+                  Total guardado
+                  <div className="mt-0.5 text-sm font-semibold text-slate-200">
+                    R$ {dadosCelebracao.totalGuardado.toLocaleString("pt-BR")}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setModalCelebracaoAberto(false);
+                setNovoInicio(String(dadosCelebracao.fim + 1));
+                setNovoFim(String(dadosCelebracao.fim + 17));
+                setMostrarNovoDesafio(true);
+              }}
+              className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110"
+            >
+              Iniciar próximo desafio
+            </button>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setModalCelebracaoAberto(false)}
+                className="flex-1 rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.06] hover:text-white"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={dispararFogos}
+                className="flex-1 rounded-xl border border-amber-400/20 bg-amber-400/10 px-4 py-2 text-sm text-amber-200 transition hover:bg-amber-400/15"
+              >
+                Soltar mais fogos
+              </button>
+            </div>
+          </div>
+          </div>
+        </>
       )}
 
       <div className="relative mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
@@ -1031,6 +1271,13 @@ export default function HomePage() {
             >
               Iniciar próximo desafio
             </button>
+            <button
+              type="button"
+              onClick={abrirCelebracaoAtual}
+              className="rounded-xl border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-300/15"
+            >
+              Celebrar 🎉
+            </button>
           </section>
         )}
 
@@ -1259,6 +1506,84 @@ export default function HomePage() {
             })}
           </section>
         )}
+
+        <section className="rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setMostrarHistorico((v) => !v)}
+            className="flex w-full items-center justify-between px-4 py-3 text-left"
+          >
+            <div>
+              <div className="text-sm font-semibold text-slate-100">Histórico de depósitos</div>
+              <div className="text-xs text-slate-400">
+                Últimos 10 depósitos e evolução mensal
+              </div>
+            </div>
+            <span className={`text-slate-400 transition ${mostrarHistorico ? "rotate-180" : ""}`}>⌄</span>
+          </button>
+
+          {mostrarHistorico && (
+            <div className="grid gap-5 border-t border-white/[0.08] p-4 lg:grid-cols-2">
+              <div>
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Últimos depósitos
+                </h3>
+                {historico.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-sm text-slate-500">
+                    Nenhum depósito marcado ainda.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {historico.map((deposito) => (
+                      <div
+                        key={`${deposito.numero}-${deposito.markedAt}`}
+                        className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2"
+                      >
+                        <div>
+                          <div className="text-sm font-semibold text-slate-100">
+                            Número {deposito.numero}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {deposito.markedAt
+                              ? new Date(deposito.markedAt).toLocaleString("pt-BR")
+                              : "Data indisponível"}
+                          </div>
+                        </div>
+                        <div className="text-sm font-bold text-emerald-300">
+                          R$ {deposito.valor.toLocaleString("pt-BR")}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Evolução mensal
+                </h3>
+                {meses.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-sm text-slate-500">
+                    Sem dados mensais ainda.
+                  </div>
+                ) : (
+                  <div className="flex h-48 items-end gap-3 rounded-xl border border-white/[0.07] bg-slate-950/40 p-4">
+                    {meses.map(([mes, valor]) => (
+                      <div key={mes} className="flex h-full flex-1 flex-col justify-end gap-2">
+                        <div
+                          className="w-full rounded-t-md bg-gradient-to-t from-emerald-500 to-cyan-400 shadow-[0_0_14px_rgba(52,211,153,0.18)]"
+                          style={{ height: `${Math.max(8, (valor / maxMes) * 100)}%` }}
+                          title={`R$ ${valor.toLocaleString("pt-BR")}`}
+                        />
+                        <div className="text-center text-[10px] text-slate-500">{mes}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
       </div>
     </main>
   );

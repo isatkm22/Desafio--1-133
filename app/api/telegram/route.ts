@@ -156,7 +156,7 @@ export async function POST(req: Request) {
 
     await prisma.challengeEntry.update({
       where: { id: ultimo.id },
-      data: { source: "SEED", note: null },
+      data: { source: "SEED", note: null, markedAt: null },
     });
 
     await enviarTelegram(
@@ -238,7 +238,7 @@ export async function POST(req: Request) {
             dayNumber,
           },
         },
-        data: { source: "TELEGRAM", createdAt: new Date() },
+        data: { source: "TELEGRAM", createdAt: new Date(), markedAt: new Date() },
       })
     )
   );
