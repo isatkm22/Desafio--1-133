@@ -9,11 +9,11 @@ type ItemDesafio = {
 };
 
 type ResumoDesafio = {
-  challengeId: string;
-  titulo: string;
-  inicio: number;
-  fim: number;
-  status: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+  challengeId?: string;
+  titulo?: string;
+  inicio?: number;
+  fim?: number;
+  status?: "ACTIVE" | "COMPLETED" | "ARCHIVED";
   totalAlvo: number;
   totalGuardado: number;
   restante: number;
@@ -40,6 +40,12 @@ type LinkTelegram = {
   deepLink: string | null;
 };
 
+type ToastState = {
+  id: number;
+  texto: string;
+  tipo: "ok" | "info";
+} | null;
+
 export default function HomePage() {
   const [naoAutenticado, setNaoAutenticado] = useState(false);
   const [authModo, setAuthModo] = useState<"login" | "register">("login");
@@ -50,13 +56,15 @@ export default function HomePage() {
   const [authEnviando, setAuthEnviando] = useState(false);
 
   const [desafios, setDesafios] = useState<DesafioResumoLista[]>([]);
-  const [challengeIdAtivo, setChallengeIdAtivo] = useState<string>("");
+  const [challengeIdAtivo, setChallengeIdAtivo] = useState("");
   const [itens, setItens] = useState<ItemDesafio[]>([]);
   const [resumo, setResumo] = useState<ResumoDesafio | null>(null);
   const [filtro, setFiltro] = useState<"TODOS" | "PENDENTE" | "GUARDADO">("TODOS");
   const [busca, setBusca] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState<number | null>(null);
+  const [ultimoMarcado, setUltimoMarcado] = useState<number | null>(null);
+  const [toast, setToast] = useState<ToastState>(null);
 
   const [mostrarNovoDesafio, setMostrarNovoDesafio] = useState(false);
   const [novoTitulo, setNovoTitulo] = useState("");
@@ -67,6 +75,14 @@ export default function HomePage() {
 
   const [linkTelegram, setLinkTelegram] = useState<LinkTelegram | null>(null);
   const [gerandoLink, setGerandoLink] = useState(false);
+
+  function dispararToast(texto: string, tipo: "ok" | "info" = "ok") {
+    const id = Date.now();
+    setToast({ id, texto, tipo });
+    window.setTimeout(() => {
+      setToast((atual) => (atual?.id === id ? null : atual));
+    }, 2600);
+  }
 
   async function carregar(selectedId?: string) {
     setCarregando(true);
@@ -160,6 +176,7 @@ export default function HomePage() {
       }
       setMostrarNovoDesafio(false);
       setNovoTitulo("");
+      dispararToast("Novo desafio criado e ativado!");
       await carregar(data.id);
     } finally {
       setCriandoDesafio(false);
@@ -169,23 +186,52 @@ export default function HomePage() {
   async function ativarDesafio(id: string) {
     const res = await fetch(`/api/challenges/${id}/activate`, { method: "POST" });
     if (res.ok) {
+      dispararToast("Desafio ativo alterado.", "info");
       await carregar(id);
     }
   }
 
   async function alternarNumero(numero: number) {
+    const itemAtual = itens.find((i) => i.numero === numero);
+    const vaiGuardar = itemAtual?.status !== "GUARDADO";
+
+    // Atualização otimista para resposta instantânea
     setOcupado(numero);
+    setItens((prev) =>
+      prev.map((i) =>
+        i.numero === numero ? { ...i, status: vaiGuardar ? "GUARDADO" : "PENDENTE" } : i
+      )
+    );
+
     try {
       const query = challengeIdAtivo
         ? `?challengeId=${encodeURIComponent(challengeIdAtivo)}`
         : "";
       const res = await fetch(`/api/desafio/${numero}${query}`, { method: "PATCH" });
       if (res.ok) {
+        if (vaiGuardar) {
+          setUltimoMarcado(numero);
+          dispararToast(`Nº ${numero} guardado (R$ ${itemAtual?.valor ?? numero})`);
+          window.setTimeout(() => setUltimoMarcado((v) => (v === numero ? null : v)), 700);
+        } else {
+          dispararToast(`Nº ${numero} voltou para pendente`, "info");
+        }
+        await carregar(challengeIdAtivo);
+      } else {
         await carregar(challengeIdAtivo);
       }
     } finally {
       setOcupado(null);
     }
+  }
+
+  async function sortearPendente() {
+    const pendentes = itens.filter((i) => i.status === "PENDENTE");
+    if (pendentes.length === 0) return;
+    const escolhido = pendentes[Math.floor(Math.random() * pendentes.length)];
+    setBusca(String(escolhido.numero));
+    setFiltro("PENDENTE");
+    dispararToast(`Sorteado: nº ${escolhido.numero} (R$ ${escolhido.valor})`, "info");
   }
 
   async function gerarCodigoTelegram() {
@@ -195,14 +241,17 @@ export default function HomePage() {
       if (res.ok) {
         const data = await res.json();
         setLinkTelegram(data);
+        dispararToast("Código de vínculo gerado!", "info");
       }
     } finally {
       setGerandoLink(false);
     }
   }
 
-  const somaPar = resumo ? resumo.inicio + resumo.fim : 134;
-  const metade = resumo ? Math.ceil(somaPar / 2) : 67;
+  const inicio = resumo?.inicio ?? itens[0]?.numero ?? 1;
+  const fim = resumo?.fim ?? itens[itens.length - 1]?.numero ?? 133;
+  const somaPar = inicio + fim;
+  const metade = Math.ceil(somaPar / 2);
 
   const pendentesSet = useMemo(
     () => new Set(itens.filter((i) => i.status === "PENDENTE").map((i) => i.numero)),
@@ -223,16 +272,25 @@ export default function HomePage() {
     return true;
   });
 
+  const percentual = resumo?.percentual ?? 0;
+
   if (naoAutenticado) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md items-center p-4">
-        <form onSubmit={enviarAuth} className="w-full space-y-4 rounded-2xl border p-6">
-          <div>
-            <h1 className="text-xl font-bold">Desafio 1-N</h1>
-            <p className="text-sm opacity-75">
+      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#07090f] p-4 text-slate-100">
+        <div className="pointer-events-none absolute -top-32 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
+        <form
+          onSubmit={enviarAuth}
+          className="relative w-full max-w-md space-y-4 rounded-3xl border border-white/10 bg-white/[0.04] p-7 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="space-y-1">
+            <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+              Multi-tenant · PWA
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight">Desafio 1–N</h1>
+            <p className="text-sm text-slate-400">
               {authModo === "login"
-                ? "Entre na sua conta para acessar seu painel privado."
-                : "Crie sua conta para escolher seu próprio desafio."}
+                ? "Entre para acessar seu painel e seu Telegram vinculado."
+                : "Crie sua conta e monte seu próprio desafio."}
             </p>
           </div>
 
@@ -242,7 +300,7 @@ export default function HomePage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Seu nome"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-400/60"
             />
           )}
 
@@ -252,7 +310,7 @@ export default function HomePage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="seu@email.com"
-            className="w-full rounded-lg border px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-400/60"
           />
 
           <input
@@ -262,21 +320,17 @@ export default function HomePage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Senha (mín. 6 caracteres)"
-            className="w-full rounded-lg border px-3 py-2 text-sm"
+            className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-400/60"
           />
 
-          {authErro && <p className="text-sm text-rose-500">{authErro}</p>}
+          {authErro && <p className="text-sm text-rose-400">{authErro}</p>}
 
           <button
             type="submit"
             disabled={authEnviando}
-            className="w-full rounded-lg border px-4 py-2 text-sm font-semibold"
+            className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.99]"
           >
-            {authEnviando
-              ? "Aguarde..."
-              : authModo === "login"
-                ? "Entrar"
-                : "Criar conta"}
+            {authEnviando ? "Aguarde..." : authModo === "login" ? "Entrar" : "Criar conta"}
           </button>
 
           <button
@@ -285,11 +339,9 @@ export default function HomePage() {
               setAuthErro(null);
               setAuthModo(authModo === "login" ? "register" : "login");
             }}
-            className="w-full text-xs opacity-75 underline"
+            className="w-full text-xs text-slate-400 underline-offset-4 hover:text-slate-200 hover:underline"
           >
-            {authModo === "login"
-              ? "Ainda não tem conta? Cadastre-se"
-              : "Já tem conta? Fazer login"}
+            {authModo === "login" ? "Ainda não tem conta? Cadastre-se" : "Já tem conta? Fazer login"}
           </button>
         </form>
       </main>
@@ -297,242 +349,334 @@ export default function HomePage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">
-            {resumo?.titulo ?? "Desafio de Poupança"}
-          </h1>
-          <p className="text-sm opacity-75">
-            {resumo
-              ? `Intervalo ${resumo.inicio}–${resumo.fim} · Meta: R$ ${resumo.totalAlvo.toLocaleString("pt-BR")} · Pares: R$ ${somaPar}`
-              : "Escolha ou crie seu desafio"}
-          </p>
-        </div>
+    <main className="relative min-h-screen overflow-x-hidden bg-[#07090f] text-slate-100">
+      {/* Glow ambiente */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-emerald-500/12 blur-[120px]" />
+        <div className="absolute top-1/3 right-0 h-80 w-80 rounded-full bg-cyan-500/10 blur-[120px]" />
+      </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setMostrarNovoDesafio((v) => !v)}
-            className="rounded-lg border px-3 py-2 text-sm font-semibold"
-          >
-            + Novo desafio
-          </button>
-          <button
-            onClick={gerarCodigoTelegram}
-            disabled={gerandoLink}
-            className="rounded-lg border px-3 py-2 text-sm font-medium"
-          >
-            {gerandoLink ? "Gerando..." : "Vincular Telegram"}
-          </button>
-          <button
-            onClick={() => carregar(challengeIdAtivo)}
-            className="rounded-lg border px-3 py-2 text-sm font-medium hover:opacity-80"
-          >
-            Atualizar
-          </button>
+      {/* Toast flutuante */}
+      {toast && (
+        <div className="fixed right-4 bottom-5 z-50 flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-slate-900/90 px-4 py-2.5 text-sm font-medium text-emerald-200 shadow-2xl backdrop-blur-md animate-bounce">
+          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          {toast.texto}
         </div>
-      </header>
-
-      {desafios.length > 0 && (
-        <section className="flex flex-wrap items-center gap-2 rounded-xl border p-3 text-sm">
-          <span className="font-medium">Seus desafios:</span>
-          {desafios.map((d) => {
-            const ativo = d.id === challengeIdAtivo;
-            return (
-              <button
-                key={d.id}
-                onClick={() => (ativo ? carregar(d.id) : ativarDesafio(d.id))}
-                className={`rounded-lg border px-3 py-1 text-xs ${
-                  ativo ? "font-semibold ring-1" : "opacity-75 hover:opacity-100"
-                }`}
-              >
-                {d.title} ({d.markedCount}/{d.totalCount})
-                {d.status === "COMPLETED" ? " · Concluído" : ""}
-              </button>
-            );
-          })}
-        </section>
       )}
 
-      {resumo?.status === "COMPLETED" && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/60 bg-emerald-600/15 p-4 text-sm">
-          <div>
-            <strong>Desafio concluído!</strong> Todos os {resumo.totalItens} números foram guardados.
+      <div className="relative mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+        {/* Header */}
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+              Intervalo {inicio}–{fim} · Pares de R$ {somaPar}
+            </div>
+            <h1 className="bg-gradient-to-r from-white via-slate-100 to-emerald-200 bg-clip-text text-3xl font-bold tracking-tight text-transparent">
+              {resumo?.titulo ?? "Desafio de Poupança"}
+            </h1>
+            <p className="text-sm text-slate-400">
+              Meta total: R$ {(resumo?.totalAlvo ?? 8911).toLocaleString("pt-BR")}
+            </p>
           </div>
-          <button
-            onClick={() => {
-              setNovoInicio("1");
-              setNovoFim(String(resumo.fim + 17));
-              setMostrarNovoDesafio(true);
-            }}
-            className="rounded-lg border px-3 py-1.5 text-xs font-semibold"
-          >
-            Iniciar próximo desafio
-          </button>
-        </section>
-      )}
 
-      {mostrarNovoDesafio && (
-        <form onSubmit={criarDesafio} className="space-y-3 rounded-xl border p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Criar novo desafio personalizado</h2>
+          <div className="flex flex-wrap gap-2">
             <button
-              type="button"
-              onClick={() => setMostrarNovoDesafio(false)}
-              className="text-xs opacity-70"
+              onClick={() => setMostrarNovoDesafio((v) => !v)}
+              className="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3.5 py-2 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-95"
             >
-              Fechar
+              + Novo desafio
+            </button>
+            <button
+              onClick={gerarCodigoTelegram}
+              disabled={gerandoLink}
+              className="rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-sm font-medium backdrop-blur transition hover:border-cyan-400/50 hover:bg-cyan-500/10 active:scale-95"
+            >
+              {gerandoLink ? "Gerando..." : "Vincular Telegram"}
+            </button>
+            <button
+              onClick={() => carregar(challengeIdAtivo)}
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/[0.08] active:scale-95"
+            >
+              Atualizar
             </button>
           </div>
+        </header>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <input
-              type="text"
-              value={novoTitulo}
-              onChange={(e) => setNovoTitulo(e.target.value)}
-              placeholder="Título (ex.: Desafio 1-150)"
-              className="rounded-lg border px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              min={1}
-              value={novoInicio}
-              onChange={(e) => setNovoInicio(e.target.value)}
-              placeholder="Início (ex.: 1)"
-              className="rounded-lg border px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              min={2}
-              value={novoFim}
-              onChange={(e) => setNovoFim(e.target.value)}
-              placeholder="Fim (ex.: 150)"
-              className="rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
+        {/* Seletor de desafios */}
+        {desafios.length > 0 && (
+          <section className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3 backdrop-blur">
+            <span className="px-1 text-xs font-medium text-slate-400">Ciclos:</span>
+            {desafios.map((d) => {
+              const ativo = d.id === challengeIdAtivo;
+              return (
+                <button
+                  key={d.id}
+                  onClick={() => (ativo ? carregar(d.id) : ativarDesafio(d.id))}
+                  className={`rounded-xl border px-3 py-1.5 text-xs transition ${
+                    ativo
+                      ? "border-emerald-400/60 bg-emerald-500/15 font-semibold text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.18)]"
+                      : "border-white/10 bg-white/[0.02] text-slate-300 hover:border-white/25 hover:bg-white/[0.06]"
+                  }`}
+                >
+                  {d.title} · {d.markedCount}/{d.totalCount}
+                  {d.status === "COMPLETED" ? " ✓" : ""}
+                </button>
+              );
+            })}
+          </section>
+        )}
 
-          {erroDesafio && <p className="text-xs text-rose-500">{erroDesafio}</p>}
+        {/* Banner de conclusão */}
+        {resumo?.status === "COMPLETED" && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-gradient-to-r from-emerald-500/20 via-teal-500/15 to-cyan-500/15 p-4 shadow-lg shadow-emerald-500/10">
+            <div>
+              <div className="text-sm font-bold text-emerald-200">
+                Ciclo concluído! Todos os {resumo.totalItens} números foram guardados.
+              </div>
+              <div className="text-xs text-emerald-100/80">
+                Pronto para abrir o próximo desafio personalizado.
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setNovoInicio("1");
+                setNovoFim(String(fim + 17));
+                setMostrarNovoDesafio(true);
+              }}
+              className="rounded-xl bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
+            >
+              Iniciar próximo desafio
+            </button>
+          </section>
+        )}
+
+        {/* Formulário Novo Desafio */}
+        {mostrarNovoDesafio && (
+          <form
+            onSubmit={criarDesafio}
+            className="space-y-3 rounded-2xl border border-emerald-400/25 bg-slate-900/70 p-4 backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-emerald-200">
+                Criar novo desafio personalizado
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMostrarNovoDesafio(false)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Fechar
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input
+                type="text"
+                value={novoTitulo}
+                onChange={(e) => setNovoTitulo(e.target.value)}
+                placeholder="Título (ex.: Desafio 1-150)"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              />
+              <input
+                type="number"
+                min={1}
+                value={novoInicio}
+                onChange={(e) => setNovoInicio(e.target.value)}
+                placeholder="Início"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              />
+              <input
+                type="number"
+                min={2}
+                value={novoFim}
+                onChange={(e) => setNovoFim(e.target.value)}
+                placeholder="Fim (ex.: 150)"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              />
+            </div>
+            {erroDesafio && <p className="text-xs text-rose-400">{erroDesafio}</p>}
+            <button
+              type="submit"
+              disabled={criandoDesafio}
+              className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110"
+            >
+              {criandoDesafio ? "Criando..." : "Criar e ativar desafio"}
+            </button>
+          </form>
+        )}
+
+        {/* Código do Telegram */}
+        {linkTelegram && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 p-4 text-sm backdrop-blur">
+            <div>
+              <div className="font-semibold text-cyan-200">
+                Envie no bot: <span className="font-mono">/start {linkTelegram.code}</span>
+              </div>
+              <div className="text-xs text-cyan-100/75">Válido por 15 minutos.</div>
+            </div>
+            {linkTelegram.deepLink && (
+              <a
+                href={linkTelegram.deepLink}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
+              >
+                Abrir Telegram
+              </a>
+            )}
+          </section>
+        )}
+
+        {/* KPIs + Barra de Progresso */}
+        {resumo && (
+          <section className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur sm:p-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3.5">
+                <div className="text-xs text-emerald-300/80">Guardado</div>
+                <div className="mt-1 text-xl font-bold text-white">
+                  R$ {resumo.totalGuardado.toLocaleString("pt-BR")}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3.5">
+                <div className="text-xs text-slate-400">Faltante</div>
+                <div className="mt-1 text-xl font-bold text-white">
+                  R$ {resumo.restante.toLocaleString("pt-BR")}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3.5">
+                <div className="text-xs text-slate-400">Marcados</div>
+                <div className="mt-1 text-xl font-bold text-white">
+                  {resumo.qtdGuardados}/{resumo.totalItens}
+                </div>
+              </div>
+              <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.06] p-3.5">
+                <div className="text-xs text-cyan-300/80">Progresso</div>
+                <div className="mt-1 text-xl font-bold text-white">{percentual}%</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="h-3 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 transition-all duration-700 ease-out"
+                  style={{ width: `${Math.min(100, Math.max(0, percentual))}%` }}
+                />
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Sugestão de par + Sortear */}
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm">
+          {parSugerido ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-300">
+                Par sugerido (R$ {somaPar}):{" "}
+                <strong className="text-emerald-300">{parSugerido.numero}</strong> +{" "}
+                <strong className="text-emerald-300">{somaPar - parSugerido.numero}</strong>
+              </span>
+              <button
+                onClick={() => alternarNumero(parSugerido.numero)}
+                className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                Guardar {parSugerido.numero}
+              </button>
+              <button
+                onClick={() => alternarNumero(somaPar - parSugerido.numero)}
+                className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                Guardar {somaPar - parSugerido.numero}
+              </button>
+            </div>
+          ) : (
+            <span className="text-slate-400">Sem pares complementares pendentes.</span>
+          )}
 
           <button
-            type="submit"
-            disabled={criandoDesafio}
-            className="rounded-lg border px-4 py-2 text-sm font-semibold"
+            onClick={sortearPendente}
+            className="rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-amber-400/50 hover:bg-amber-400/10"
           >
-            {criandoDesafio ? "Criando..." : "Criar e ativar desafio"}
+            🎲 Sortear pendente
           </button>
-        </form>
-      )}
+        </section>
 
-      {linkTelegram && (
-        <section className="space-y-1 rounded-xl border p-3 text-sm">
-          <div className="font-semibold">Código de vínculo do Telegram (válido por 15 min)</div>
-          <div className="font-mono text-xs">/start {linkTelegram.code}</div>
-          {linkTelegram.deepLink && (
-            <a
-              href={linkTelegram.deepLink}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-block text-xs underline"
+        {/* Filtros e busca */}
+        <section className="flex flex-wrap items-center gap-2">
+          {(["TODOS", "PENDENTE", "GUARDADO"] as const).map((estado) => (
+            <button
+              key={estado}
+              onClick={() => setFiltro(estado)}
+              className={`rounded-xl border px-3.5 py-1.5 text-sm transition ${
+                filtro === estado
+                  ? "border-emerald-400/60 bg-emerald-500/15 font-semibold text-emerald-200"
+                  : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
+              }`}
             >
-              Abrir no Telegram
-            </a>
+              {estado === "TODOS" ? "Todos" : estado === "PENDENTE" ? "Pendentes" : "Guardados"}
+            </button>
+          ))}
+          <input
+            type="number"
+            min={inicio}
+            max={fim}
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar nº..."
+            className="w-36 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-sm outline-none transition focus:border-emerald-400/60"
+          />
+          {busca && (
+            <button
+              onClick={() => setBusca("")}
+              className="text-xs text-slate-400 hover:text-white"
+            >
+              Limpar
+            </button>
           )}
         </section>
-      )}
 
-      {resumo && (
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border p-3">
-            <div className="text-xs opacity-70">Guardado</div>
-            <div className="text-lg font-semibold">R$ {resumo.totalGuardado}</div>
+        {/* Grade de números */}
+        {carregando ? (
+          <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-7 md:grid-cols-10">
+            {Array.from({ length: 30 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="h-16 animate-pulse rounded-2xl border border-white/5 bg-white/[0.03]"
+              />
+            ))}
           </div>
-          <div className="rounded-xl border p-3">
-            <div className="text-xs opacity-70">Faltante</div>
-            <div className="text-lg font-semibold">R$ {resumo.restante}</div>
-          </div>
-          <div className="rounded-xl border p-3">
-            <div className="text-xs opacity-70">Marcados</div>
-            <div className="text-lg font-semibold">
-              {resumo.qtdGuardados}/{resumo.totalItens}
-            </div>
-          </div>
-          <div className="rounded-xl border p-3">
-            <div className="text-xs opacity-70">Progresso</div>
-            <div className="text-lg font-semibold">{resumo.percentual}%</div>
-          </div>
-        </section>
-      )}
+        ) : (
+          <section className="grid grid-cols-4 gap-2.5 sm:grid-cols-7 md:grid-cols-10">
+            {filtrados.map((item) => {
+              const guardado = item.status === "GUARDADO";
+              const recemMarcado = ultimoMarcado === item.numero;
+              const isParSugerido =
+                parSugerido &&
+                (item.numero === parSugerido.numero ||
+                  item.numero === somaPar - parSugerido.numero);
 
-      {parSugerido && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-sm">
-          <span>
-            Sugestão de par (R$ {somaPar}): <strong>{parSugerido.numero}</strong> +{" "}
-            <strong>{somaPar - parSugerido.numero}</strong>
-          </span>
-          <div className="flex gap-2">
-            <button
-              onClick={() => alternarNumero(parSugerido.numero)}
-              className="rounded-md border px-2.5 py-1 text-xs font-medium"
-            >
-              Marcar {parSugerido.numero}
-            </button>
-            <button
-              onClick={() => alternarNumero(somaPar - parSugerido.numero)}
-              className="rounded-md border px-2.5 py-1 text-xs font-medium"
-            >
-              Marcar {somaPar - parSugerido.numero}
-            </button>
-          </div>
-        </section>
-      )}
-
-      <section className="flex flex-wrap gap-2">
-        {(["TODOS", "PENDENTE", "GUARDADO"] as const).map((estado) => (
-          <button
-            key={estado}
-            onClick={() => setFiltro(estado)}
-            className={`rounded-lg border px-3 py-1.5 text-sm ${
-              filtro === estado ? "font-semibold ring-1" : "opacity-75"
-            }`}
-          >
-            {estado === "TODOS" ? "Todos" : estado === "PENDENTE" ? "Pendentes" : "Guardados"}
-          </button>
-        ))}
-        <input
-          type="number"
-          min={resumo?.inicio ?? 1}
-          max={resumo?.fim ?? 1000}
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar nº..."
-          className="rounded-lg border px-3 py-1.5 text-sm"
-        />
-      </section>
-
-      {carregando ? (
-        <p className="text-sm opacity-75">Carregando números do desafio...</p>
-      ) : (
-        <section className="grid grid-cols-4 gap-2 sm:grid-cols-7 md:grid-cols-10">
-          {filtrados.map((item) => {
-            const guardado = item.status === "GUARDADO";
-            return (
-              <button
-                key={item.numero}
-                disabled={ocupado === item.numero}
-                onClick={() => alternarNumero(item.numero)}
-                className={`rounded-lg border p-2 text-center transition ${
-                  guardado
-                    ? "border-emerald-500 bg-emerald-600/20 font-semibold"
-                    : "hover:opacity-80"
-                }`}
-              >
-                <div className="text-sm">{item.numero}</div>
-                <div className="text-[10px] opacity-75">R$ {item.valor}</div>
-              </button>
-            );
-          })}
-        </section>
-      )}
+              return (
+                <button
+                  key={item.numero}
+                  disabled={ocupado === item.numero}
+                  onClick={() => alternarNumero(item.numero)}
+                  className={`group relative overflow-hidden rounded-2xl border p-2.5 text-center transition-all duration-200 active:scale-90 ${
+                    guardado
+                      ? "border-emerald-400/60 bg-gradient-to-b from-emerald-500/25 to-teal-600/15 text-emerald-100 shadow-[0_0_22px_rgba(16,185,129,0.2)]"
+                      : isParSugerido
+                        ? "border-cyan-400/50 bg-cyan-500/10 text-cyan-100 hover:-translate-y-0.5 hover:border-cyan-300"
+                        : "border-white/10 bg-white/[0.03] text-slate-200 hover:-translate-y-0.5 hover:border-white/25 hover:bg-white/[0.07]"
+                  } ${recemMarcado ? "scale-105 ring-2 ring-emerald-300" : ""}`}
+                >
+                  <div className="text-sm font-bold tabular-nums">{item.numero}</div>
+                  <div className="text-[10px] opacity-75 tabular-nums">
+                    {guardado ? `✓ R$ ${item.valor}` : `R$ ${item.valor}`}
+                  </div>
+                </button>
+              );
+            })}
+          </section>
+        )}
+      </div>
     </main>
   );
 }

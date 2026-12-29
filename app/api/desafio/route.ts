@@ -1,35 +1,74 @@
 import { NextResponse } from "next/server";
 import { prisma } from "../../../lib/prisma";
+import { getSessionUserId } from "../../../lib/auth";
 
-export async function GET() {
-  const itens = await prisma.desafioNumero.findMany({
-    orderBy: { numero: "asc" },
+const MARKED_SOURCES = new Set(["WEB", "TELEGRAM"]);
+
+export async function GET(req: Request) {
+  const userId = await getSessionUserId();
+  if (!userId) {
+    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  const requestedId = searchParams.get("challengeId");
+
+  const challenge = requestedId
+    ? await prisma.challenge.findFirst({
+        where: { id: requestedId, userId },
+        include: { entries: { orderBy: { dayNumber: "asc" } } },
+      })
+    : await prisma.challenge.findFirst({
+        where: { userId, status: "ACTIVE" },
+        orderBy: { createdAt: "desc" },
+        include: { entries: { orderBy: { dayNumber: "asc" } } },
+      });
+
+  if (!challenge) {
+    return NextResponse.json(
+      { resumo: null, itens: [] },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const itens = challenge.entries.map((entry) => {
+    const valor = Number(entry.amount);
+    const guardado = MARKED_SOURCES.has(entry.source);
+    return {
+      numero: entry.dayNumber,
+      valor,
+      status: guardado ? ("GUARDADO" as const) : ("PENDENTE" as const),
+    };
   });
 
-  const totalAlvo = itens.reduce((total, item) => total + item.valor, 0);
-  const totalGuardado = itens.reduce(
-    (total, item) => total + (item.status === "GUARDADO" ? item.valor : 0),
-    0
-  );
-  const qtdGuardados = itens.filter((item) => item.status === "GUARDADO").length;
+  const totalAlvo = itens.reduce((acc, item) => acc + item.valor, 0);
+  const guardados = itens.filter((item) => item.status === "GUARDADO");
+  const totalGuardado = guardados.reduce((acc, item) => acc + item.valor, 0);
+  const restante = Math.max(0, totalAlvo - totalGuardado);
+  const percentual =
+    totalAlvo > 0 ? Number(((totalGuardado / totalAlvo) * 100).toFixed(1)) : 0;
+  const statusDerivado =
+    itens.length > 0 && guardados.length === itens.length
+      ? ("COMPLETED" as const)
+      : challenge.status;
 
-  return NextResponse.json({
-    resumo: {
-      totalAlvo,
-      totalGuardado,
-      restante: totalAlvo - totalGuardado,
-      qtdGuardados,
-      totalItens: itens.length,
-      percentual: itens.length
-        ? Math.round((qtdGuardados / itens.length) * 100)
-        : 0,
+  return NextResponse.json(
+    {
+      resumo: {
+        challengeId: challenge.id,
+        titulo: challenge.title,
+        inicio: challenge.startNumber,
+        fim: challenge.endNumber,
+        status: statusDerivado,
+        totalAlvo,
+        totalGuardado,
+        restante,
+        qtdGuardados: guardados.length,
+        totalItens: itens.length,
+        percentual,
+      },
+      itens,
     },
-    itens: itens.map((item) => ({
-      numero: item.numero,
-      valor: item.valor,
-      status: item.status,
-    })),
-  }, {
-    headers: { "Cache-Control": "no-store" },
-  });
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
