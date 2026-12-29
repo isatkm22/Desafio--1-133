@@ -453,7 +453,7 @@ export default function HomePage() {
               {resumo?.titulo ?? "Desafio de Poupança"}
             </h1>
             <p className="text-sm text-slate-400">
-              Meta total: R$ {(resumo?.totalAlvo ?? 8911).toLocaleString("pt-BR")}
+              Meta total: R$ {(resumo?.totalAlvo ?? 0).toLocaleString("pt-BR")}
             </p>
           </div>
 
