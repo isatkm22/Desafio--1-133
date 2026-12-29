@@ -66,6 +66,14 @@ export default function HomePage() {
   const [ultimoMarcado, setUltimoMarcado] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
 
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [editTitulo, setEditTitulo] = useState("");
+  const [editInicio, setEditInicio] = useState("1");
+  const [editFim, setEditFim] = useState("150");
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
+  const [erroEdicao, setErroEdicao] = useState<string | null>(null);
+  const [excluindoId, setExcluindoId] = useState<string | null>(null);
+
   const [mostrarNovoDesafio, setMostrarNovoDesafio] = useState(false);
   const [novoTitulo, setNovoTitulo] = useState("");
   const [novoInicio, setNovoInicio] = useState("1");
@@ -102,11 +110,12 @@ export default function HomePage() {
       }
 
       const alvoId =
-        selectedId ||
-        challengeIdAtivo ||
-        lista.find((d) => d.status === "ACTIVE")?.id ||
-        lista[0]?.id ||
-        "";
+        selectedId !== undefined
+          ? selectedId
+          : challengeIdAtivo ||
+            lista.find((d) => d.status === "ACTIVE")?.id ||
+            lista[0]?.id ||
+            "";
 
       const query = alvoId ? `?challengeId=${encodeURIComponent(alvoId)}` : "";
       const res = await fetch(`/api/desafio${query}`, { cache: "no-store" });
@@ -188,6 +197,74 @@ export default function HomePage() {
     if (res.ok) {
       dispararToast("Desafio ativo alterado.", "info");
       await carregar(id);
+    }
+  }
+
+  function abrirEdicao(desafio: DesafioResumoLista) {
+    setEditandoId(desafio.id);
+    setEditTitulo(desafio.title);
+    setEditInicio(String(desafio.startNumber));
+    setEditFim(String(desafio.endNumber));
+    setErroEdicao(null);
+  }
+
+  async function salvarEdicao(e: FormEvent) {
+    e.preventDefault();
+    if (!editandoId) return;
+    setErroEdicao(null);
+    setSalvandoEdicao(true);
+    try {
+      const res = await fetch(`/api/challenges/${editandoId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editTitulo.trim(),
+          startNumber: Number(editInicio),
+          endNumber: Number(editFim),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErroEdicao(data.error ?? "Não foi possível editar o desafio.");
+        return;
+      }
+      setEditandoId(null);
+      dispararToast("Desafio atualizado!", "info");
+      await carregar(editandoId);
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  }
+
+  async function excluirDesafio(desafio: DesafioResumoLista) {
+    const confirmado = window.confirm(
+      `Excluir "${desafio.title}" (${desafio.startNumber}–${desafio.endNumber})? Esta ação apaga os lançamentos desse ciclo.`
+    );
+    if (!confirmado) return;
+
+    setExcluindoId(desafio.id);
+    try {
+      const res = await fetch(`/api/challenges/${desafio.id}`, {
+        method: "DELETE",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        dispararToast(data.error ?? "Não foi possível excluir o desafio.", "info");
+        return;
+      }
+
+      dispararToast(`"${desafio.title}" excluído.`, "info");
+      if (desafio.id === challengeIdAtivo) {
+        setChallengeIdAtivo("");
+        setItens([]);
+        setResumo(null);
+        await carregar("");
+      } else {
+        await carregar(challengeIdAtivo);
+      }
+    } finally {
+      setExcluindoId(null);
     }
   }
 
@@ -410,21 +487,97 @@ export default function HomePage() {
             {desafios.map((d) => {
               const ativo = d.id === challengeIdAtivo;
               return (
-                <button
+                <div
                   key={d.id}
-                  onClick={() => (ativo ? carregar(d.id) : ativarDesafio(d.id))}
-                  className={`rounded-xl border px-3 py-1.5 text-xs transition ${
+                  className={`flex items-center rounded-xl border ${
                     ativo
-                      ? "border-emerald-400/60 bg-emerald-500/15 font-semibold text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.18)]"
-                      : "border-white/10 bg-white/[0.02] text-slate-300 hover:border-white/25 hover:bg-white/[0.06]"
+                      ? "border-emerald-400/60 bg-emerald-500/15 shadow-[0_0_20px_rgba(16,185,129,0.18)]"
+                      : "border-white/10 bg-white/[0.02]"
                   }`}
                 >
-                  {d.title} · {d.markedCount}/{d.totalCount}
-                  {d.status === "COMPLETED" ? " ✓" : ""}
-                </button>
+                  <button
+                    onClick={() => (ativo ? carregar(d.id) : ativarDesafio(d.id))}
+                    className={`px-3 py-1.5 text-xs transition ${
+                      ativo
+                        ? "font-semibold text-emerald-200"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {d.title} · {d.markedCount}/{d.totalCount}
+                    {d.status === "COMPLETED" ? " ✓" : ""}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirEdicao(d)}
+                    title="Editar desafio"
+                    className="border-l border-white/10 px-2 py-1.5 text-xs text-slate-400 hover:text-cyan-300"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    disabled={excluindoId === d.id}
+                    onClick={() => excluirDesafio(d)}
+                    title="Excluir desafio"
+                    className="border-l border-white/10 px-2 py-1.5 text-xs text-slate-400 hover:text-rose-300 disabled:opacity-50"
+                  >
+                    ×
+                  </button>
+                </div>
               );
             })}
           </section>
+        )}
+
+        {editandoId && (
+          <form
+            onSubmit={salvarEdicao}
+            className="space-y-3 rounded-2xl border border-cyan-400/25 bg-slate-900/70 p-4 backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-cyan-200">Editar desafio</h2>
+              <button
+                type="button"
+                onClick={() => setEditandoId(null)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Fechar
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input
+                type="text"
+                value={editTitulo}
+                onChange={(e) => setEditTitulo(e.target.value)}
+                placeholder="Título"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+              <input
+                type="number"
+                min={1}
+                value={editInicio}
+                onChange={(e) => setEditInicio(e.target.value)}
+                placeholder="Início"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+              <input
+                type="number"
+                min={2}
+                value={editFim}
+                onChange={(e) => setEditFim(e.target.value)}
+                placeholder="Fim"
+                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
+              />
+            </div>
+            {erroEdicao && <p className="text-xs text-rose-400">{erroEdicao}</p>}
+            <button
+              type="submit"
+              disabled={salvandoEdicao}
+              className="rounded-xl bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+            >
+              {salvandoEdicao ? "Salvando..." : "Salvar alterações"}
+            </button>
+          </form>
         )}
 
         {/* Banner de conclusão */}

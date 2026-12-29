@@ -4,7 +4,7 @@ import { getSessionUserId } from "../../../../../lib/auth";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function DELETE(_req: Request, context: RouteContext) {
+export async function POST(_req: Request, context: RouteContext) {
   const userId = await getSessionUserId();
   if (!userId) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
@@ -21,23 +21,18 @@ export async function DELETE(_req: Request, context: RouteContext) {
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.challenge.delete({ where: { id } });
-
-    if (challenge.status === "ACTIVE") {
-      const nextChallenge = await tx.challenge.findFirst({
-        where: { userId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true },
-      });
-
-      if (nextChallenge) {
-        await tx.challenge.update({
-          where: { id: nextChallenge.id },
-          data: { status: "ACTIVE", completedAt: null },
-        });
-      }
-    }
+    await tx.challenge.updateMany({
+      where: { userId, status: "ACTIVE" },
+      data: { status: "ARCHIVED", completedAt: null },
+    });
+    await tx.challenge.update({
+      where: { id: challenge.id },
+      data: { status: "ACTIVE", completedAt: null },
+    });
   });
 
-  return NextResponse.json({ ok: true, deletedId: id }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(
+    { ok: true, activeId: challenge.id },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
