@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type ItemDesafio = {
   numero: number;
@@ -61,8 +61,11 @@ export default function HomePage() {
   const [name, setName] = useState("");
   const [authErro, setAuthErro] = useState<string | null>(null);
   const [authEnviando, setAuthEnviando] = useState(false);
+  const [mostrarSenha, setMostrarSenha] = useState(false);
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [saindo, setSaindo] = useState(false);
+  const [menuPerfilAberto, setMenuPerfilAberto] = useState(false);
+  const menuPerfilRef = useRef<HTMLDivElement>(null);
   const [editandoPerfil, setEditandoPerfil] = useState(false);
   const [editNome, setEditNome] = useState("");
   const [editEmail, setEditEmail] = useState("");
@@ -70,6 +73,8 @@ export default function HomePage() {
   const [novaSenha, setNovaSenha] = useState("");
   const [salvandoPerfil, setSalvandoPerfil] = useState(false);
   const [erroPerfil, setErroPerfil] = useState<string | null>(null);
+  const [mostrarSenhaAtual, setMostrarSenhaAtual] = useState(false);
+  const [mostrarNovaSenha, setMostrarNovaSenha] = useState(false);
 
   const [desafios, setDesafios] = useState<DesafioResumoLista[]>([]);
   const [challengeIdAtivo, setChallengeIdAtivo] = useState("");
@@ -168,6 +173,29 @@ export default function HomePage() {
   useEffect(() => {
     carregar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    function fecharMenu(event: MouseEvent) {
+      if (
+        menuPerfilRef.current &&
+        !menuPerfilRef.current.contains(event.target as Node)
+      ) {
+        setMenuPerfilAberto(false);
+      }
+    }
+    function fecharComEsc(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuPerfilAberto(false);
+        setEditandoPerfil(false);
+      }
+    }
+    document.addEventListener("mousedown", fecharMenu);
+    document.addEventListener("keydown", fecharComEsc);
+    return () => {
+      document.removeEventListener("mousedown", fecharMenu);
+      document.removeEventListener("keydown", fecharComEsc);
+    };
   }, []);
 
   async function enviarAuth(e: FormEvent) {
@@ -465,74 +493,167 @@ export default function HomePage() {
 
   if (naoAutenticado) {
     return (
-      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#07090f] p-4 text-slate-100">
+      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#07090f] p-4 text-slate-100 sm:p-6">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
-        <form
-          onSubmit={enviarAuth}
-          className="relative w-full max-w-md space-y-4 rounded-3xl border border-white/10 bg-white/[0.04] p-7 shadow-2xl backdrop-blur-xl"
-        >
-          <div className="space-y-1">
-            <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-              Multi-tenant · PWA
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight">Desafio 1–N</h1>
-            <p className="text-sm text-slate-400">
-              {authModo === "login"
-                ? "Entre para acessar seu painel e seu Telegram vinculado."
-                : "Crie sua conta e monte seu próprio desafio."}
+        <div className="pointer-events-none absolute right-[-8rem] bottom-[-8rem] h-80 w-80 rounded-full bg-cyan-500/10 blur-3xl" />
+
+        <div className="relative w-full max-w-5xl lg:grid lg:grid-cols-[1fr_0.82fr] lg:items-center lg:gap-14">
+          <section className="hidden lg:block">
+            <div className="mb-7 flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-400 text-xl font-black text-slate-950 shadow-[0_0_28px_rgba(52,211,153,0.28)]">
+                1
+              </div>
+              <div>
+                <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                  Poupança inteligente
+                </span>
+                <h1 className="mt-2 text-4xl font-bold tracking-tight">Desafio 1–N</h1>
+              </div>
+            </div>
+            <p className="max-w-xl text-lg leading-relaxed text-slate-300">
+              Transforme metas de poupança em ciclos personalizados, acompanhe cada valor guardado e mantenha seu progresso conectado.
             </p>
-          </div>
+            <div className="mt-8 grid gap-3">
+              {[
+                ["Ciclos personalizados", "Crie desafios com qualquer intervalo de números."],
+                ["Pares complementares", "Receba sugestões inteligentes para completar pares."],
+                ["Telegram sincronizado", "Vincule sua conta e marque valores pelo bot."],
+              ].map(([titulo, descricao]) => (
+                <div key={titulo} className="flex gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 backdrop-blur">
+                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400" />
+                  <div>
+                    <div className="text-sm font-semibold text-slate-100">{titulo}</div>
+                    <div className="mt-0.5 text-xs leading-relaxed text-slate-400">{descricao}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
 
-          {authModo === "register" && (
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Seu nome"
-              className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-400/60"
-            />
-          )}
-
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="seu@email.com"
-            className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-400/60"
-          />
-
-          <input
-            type="password"
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Senha (mín. 6 caracteres)"
-            className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-400/60"
-          />
-
-          {authErro && <p className="text-sm text-rose-400">{authErro}</p>}
-
-          <button
-            type="submit"
-            disabled={authEnviando}
-            className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.99]"
+          <form
+            onSubmit={enviarAuth}
+            className="relative mx-auto w-full max-w-md space-y-5 rounded-3xl border border-white/10 bg-slate-950/70 p-6 shadow-2xl shadow-emerald-950/20 backdrop-blur-xl sm:p-7"
           >
-            {authEnviando ? "Aguarde..." : authModo === "login" ? "Entrar" : "Criar conta"}
-          </button>
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 lg:hidden">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-400 text-lg font-black text-slate-950 shadow-[0_0_24px_rgba(52,211,153,0.25)]">
+                  1
+                </div>
+                <div>
+                  <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                    Poupança inteligente
+                  </span>
+                  <h1 className="mt-1 text-xl font-bold tracking-tight">Desafio 1–N</h1>
+                </div>
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  {authModo === "login" ? "Bem-vindo de volta" : "Crie sua conta"}
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  {authModo === "login"
+                    ? "Entre para acessar seu painel e seu Telegram vinculado."
+                    : "Comece agora e monte seu próprio desafio."}
+                </p>
+              </div>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setAuthErro(null);
-              setAuthModo(authModo === "login" ? "register" : "login");
-            }}
-            className="w-full text-xs text-slate-400 underline-offset-4 hover:text-slate-200 hover:underline"
-          >
-            {authModo === "login" ? "Ainda não tem conta? Cadastre-se" : "Já tem conta? Fazer login"}
-          </button>
-        </form>
+            <div className="grid grid-cols-2 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthErro(null);
+                  setAuthModo("login");
+                }}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                  authModo === "login"
+                    ? "bg-emerald-400/15 text-emerald-200 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Entrar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthErro(null);
+                  setAuthModo("register");
+                }}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                  authModo === "register"
+                    ? "bg-emerald-400/15 text-emerald-200 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Criar conta
+              </button>
+            </div>
+
+            {authModo === "register" && (
+              <div className="space-y-1.5">
+                <label htmlFor="auth-name" className="text-xs font-medium text-slate-300">Nome</label>
+                <input
+                  id="auth-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Seu nome"
+                  className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-600 focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/15"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="auth-email" className="text-xs font-medium text-slate-300">E-mail</label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="seu@email.com"
+                className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-600 focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/15"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="auth-password" className="text-xs font-medium text-slate-300">Senha</label>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={mostrarSenha ? "text" : "password"}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mínimo de 6 caracteres"
+                  className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3.5 py-2.5 pr-20 text-sm outline-none transition placeholder:text-slate-600 focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/15"
+                />
+                <button
+                  type="button"
+                  onClick={() => setMostrarSenha((v) => !v)}
+                  className="absolute inset-y-0 right-2 my-auto h-8 rounded-lg px-2 text-xs font-medium text-slate-400 transition hover:bg-white/[0.06] hover:text-emerald-300"
+                >
+                  {mostrarSenha ? "Ocultar" : "Mostrar"}
+                </button>
+              </div>
+            </div>
+
+            {authErro && (
+              <div className="rounded-xl border border-rose-400/20 bg-rose-500/10 px-3.5 py-3 text-sm text-rose-200">
+                {authErro}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={authEnviando}
+              className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
+            >
+              {authEnviando ? "Aguarde..." : authModo === "login" ? "Entrar" : "Criar conta"}
+            </button>
+          </form>
+        </div>
       </main>
     );
   }
@@ -590,94 +711,203 @@ export default function HomePage() {
               Atualizar
             </button>
             {usuario && (
-              <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-1.5 pr-1.5 pl-2 shadow-lg shadow-black/10 backdrop-blur">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-cyan-400 text-sm font-bold text-slate-950 shadow-[0_0_18px_rgba(52,211,153,0.28)]">
-                  {inicialPerfil}
-                </div>
-                <div className="min-w-0 leading-tight">
-                  <div className="max-w-36 truncate text-sm font-semibold text-slate-100">
-                    {usuario.name?.trim() || usuario.email}
-                  </div>
-                  <div className="max-w-36 truncate text-[10px] text-slate-400">
-                    {usuario.telegramLinked ? "Telegram vinculado" : usuario.email}
-                  </div>
-                </div>
+              <div ref={menuPerfilRef} className="relative">
                 <button
                   type="button"
-                  onClick={abrirEdicaoPerfil}
-                  className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-cyan-500/10 hover:text-cyan-300"
+                  onClick={() => setMenuPerfilAberto((v) => !v)}
+                  className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-1.5 pr-2.5 pl-2 shadow-lg shadow-black/10 backdrop-blur transition hover:border-white/20 hover:bg-white/[0.07]"
                 >
-                  Editar
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-cyan-400 text-sm font-bold text-slate-950 shadow-[0_0_18px_rgba(52,211,153,0.28)]">
+                    {inicialPerfil}
+                  </div>
+                  <div className="min-w-0 text-left leading-tight">
+                    <div className="max-w-36 truncate text-sm font-semibold text-slate-100">
+                      {usuario.name?.trim() || usuario.email}
+                    </div>
+                    <div className="flex max-w-36 items-center gap-1.5 truncate text-[10px] text-slate-400">
+                      {usuario.telegramLinked && (
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                      )}
+                      {usuario.telegramLinked ? "Telegram vinculado" : usuario.email}
+                    </div>
+                  </div>
+                  <span className={`text-xs text-slate-500 transition ${menuPerfilAberto ? "rotate-180" : ""}`}>⌄</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={sair}
-                  disabled={saindo}
-                  className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
-                >
-                  {saindo ? "Saindo..." : "Sair"}
-                </button>
+
+                {menuPerfilAberto && (
+                  <div className="absolute top-full right-0 z-40 mt-2 w-72 overflow-hidden rounded-2xl border border-white/10 bg-slate-900/95 shadow-2xl backdrop-blur-xl">
+                    <div className="border-b border-white/[0.08] px-4 py-3">
+                      <div className="truncate text-sm font-semibold text-white">
+                        {usuario.name?.trim() || usuario.email}
+                      </div>
+                      <div className="truncate text-xs text-slate-400">{usuario.email}</div>
+                    </div>
+                    <div className="p-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuPerfilAberto(false);
+                          abrirEdicaoPerfil();
+                        }}
+                        className="w-full rounded-xl px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-cyan-500/10 hover:text-cyan-200"
+                      >
+                        Editar perfil
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuPerfilAberto(false);
+                          gerarCodigoTelegram();
+                        }}
+                        disabled={gerandoLink}
+                        className="w-full rounded-xl px-3 py-2 text-left text-sm text-slate-200 transition hover:bg-cyan-500/10 hover:text-cyan-200 disabled:opacity-50"
+                      >
+                        {gerandoLink ? "Gerando código..." : "Vincular Telegram"}
+                      </button>
+                    </div>
+                    <div className="border-t border-white/[0.08] p-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuPerfilAberto(false);
+                          sair();
+                        }}
+                        disabled={saindo}
+                        className="w-full rounded-xl px-3 py-2 text-left text-sm text-rose-300 transition hover:bg-rose-500/10 hover:text-rose-200 disabled:opacity-50"
+                      >
+                        {saindo ? "Saindo..." : "Sair"}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </header>
 
         {editandoPerfil && (
-          <form
-            onSubmit={salvarPerfil}
-            className="space-y-3 rounded-2xl border border-cyan-400/25 bg-slate-900/70 p-4 backdrop-blur-xl"
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setEditandoPerfil(false);
+            }}
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-cyan-200">Editar perfil</h2>
-              <button
-                type="button"
-                onClick={() => setEditandoPerfil(false)}
-                className="text-xs text-slate-400 hover:text-white"
-              >
-                Fechar
-              </button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                type="text"
-                value={editNome}
-                onChange={(e) => setEditNome(e.target.value)}
-                placeholder="Nome"
-                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
-              />
-              <input
-                type="email"
-                required
-                value={editEmail}
-                onChange={(e) => setEditEmail(e.target.value)}
-                placeholder="E-mail"
-                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
-              />
-              <input
-                type="password"
-                value={senhaAtual}
-                onChange={(e) => setSenhaAtual(e.target.value)}
-                placeholder="Senha atual (para trocar senha)"
-                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
-              />
-              <input
-                type="password"
-                minLength={6}
-                value={novaSenha}
-                onChange={(e) => setNovaSenha(e.target.value)}
-                placeholder="Nova senha (mín. 6 caracteres)"
-                className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm outline-none focus:border-cyan-400"
-              />
-            </div>
-            {erroPerfil && <p className="text-xs text-rose-400">{erroPerfil}</p>}
-            <button
-              type="submit"
-              disabled={salvandoPerfil}
-              className="rounded-xl bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+            <form
+              onSubmit={salvarPerfil}
+              className="w-full max-w-lg space-y-5 rounded-3xl border border-white/10 bg-slate-950/95 p-6 shadow-2xl backdrop-blur-xl"
             >
-              {salvandoPerfil ? "Salvando..." : "Salvar perfil"}
-            </button>
-          </form>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold text-white">Editar perfil</h2>
+                  <p className="text-xs text-slate-400">Atualize seus dados pessoais e senha.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditandoPerfil(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 text-lg text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+                  aria-label="Fechar"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-name" className="text-xs font-medium text-slate-300">Nome</label>
+                  <input
+                    id="profile-name"
+                    type="text"
+                    value={editNome}
+                    onChange={(e) => setEditNome(e.target.value)}
+                    placeholder="Seu nome"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2.5 text-sm outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/15"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-email" className="text-xs font-medium text-slate-300">E-mail</label>
+                  <input
+                    id="profile-email"
+                    type="email"
+                    required
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="seu@email.com"
+                    className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2.5 text-sm outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/15"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-white/[0.08] pt-4">
+                <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Alterar senha — opcional
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label htmlFor="profile-current-password" className="text-xs font-medium text-slate-300">Senha atual</label>
+                    <div className="relative">
+                      <input
+                        id="profile-current-password"
+                        type={mostrarSenhaAtual ? "text" : "password"}
+                        value={senhaAtual}
+                        onChange={(e) => setSenhaAtual(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2.5 pr-20 text-sm outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/15"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMostrarSenhaAtual((v) => !v)}
+                        className="absolute inset-y-0 right-2 my-auto h-8 rounded-lg px-2 text-xs text-slate-400 hover:bg-white/[0.06] hover:text-cyan-300"
+                      >
+                        {mostrarSenhaAtual ? "Ocultar" : "Mostrar"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="profile-new-password" className="text-xs font-medium text-slate-300">Nova senha (mín. 6 caracteres)</label>
+                    <div className="relative">
+                      <input
+                        id="profile-new-password"
+                        type={mostrarNovaSenha ? "text" : "password"}
+                        minLength={6}
+                        value={novaSenha}
+                        onChange={(e) => setNovaSenha(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2.5 pr-20 text-sm outline-none transition focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/15"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMostrarNovaSenha((v) => !v)}
+                        className="absolute inset-y-0 right-2 my-auto h-8 rounded-lg px-2 text-xs text-slate-400 hover:bg-white/[0.06] hover:text-cyan-300"
+                      >
+                        {mostrarNovaSenha ? "Ocultar" : "Mostrar"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {erroPerfil && (
+                <div className="rounded-xl border border-rose-400/20 bg-rose-500/10 px-3 py-2.5 text-sm text-rose-200">
+                  {erroPerfil}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditandoPerfil(false)}
+                  className="rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.06] hover:text-white"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoPerfil}
+                  className="rounded-xl bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+                >
+                  {salvandoPerfil ? "Salvando..." : "Salvar perfil"}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
 
         {/* Seletor de desafios */}
