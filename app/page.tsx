@@ -46,6 +46,13 @@ type ToastState = {
   tipo: "ok" | "info";
 } | null;
 
+type Usuario = {
+  id: string;
+  name: string | null;
+  email: string;
+  telegramLinked: boolean;
+};
+
 export default function HomePage() {
   const [naoAutenticado, setNaoAutenticado] = useState(false);
   const [authModo, setAuthModo] = useState<"login" | "register">("login");
@@ -54,6 +61,8 @@ export default function HomePage() {
   const [name, setName] = useState("");
   const [authErro, setAuthErro] = useState<string | null>(null);
   const [authEnviando, setAuthEnviando] = useState(false);
+  const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [saindo, setSaindo] = useState(false);
 
   const [desafios, setDesafios] = useState<DesafioResumoLista[]>([]);
   const [challengeIdAtivo, setChallengeIdAtivo] = useState("");
@@ -101,6 +110,19 @@ export default function HomePage() {
         return;
       }
       setNaoAutenticado(false);
+
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+      if (meRes.status === 401) {
+        setUsuario(null);
+        setNaoAutenticado(true);
+        return;
+      }
+      if (!meRes.ok) {
+        setUsuario(null);
+        return;
+      }
+      const meData = await meRes.json();
+      setUsuario(meData.user ?? null);
 
       let lista: DesafioResumoLista[] = [];
       if (listaRes.ok) {
@@ -157,10 +179,36 @@ export default function HomePage() {
         setAuthErro(data.error ?? "Falha na autenticação.");
         return;
       }
+
       setPassword("");
       await carregar();
     } finally {
       setAuthEnviando(false);
+    }
+  }
+
+  async function sair() {
+    setSaindo(true);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        dispararToast(data.error ?? "Não foi possível sair.", "info");
+        return;
+      }
+
+      setUsuario(null);
+      setDesafios([]);
+      setChallengeIdAtivo("");
+      setItens([]);
+      setResumo(null);
+      setLinkTelegram(null);
+      setNaoAutenticado(true);
+    } catch (err) {
+      console.error("Erro ao sair:", err);
+      dispararToast("Não foi possível sair.", "info");
+    } finally {
+      setSaindo(false);
     }
   }
 
@@ -350,6 +398,11 @@ export default function HomePage() {
   });
 
   const percentual = resumo?.percentual ?? 0;
+  const inicialPerfil = (
+    usuario?.name?.trim() ||
+    usuario?.email ||
+    "?"
+  ).charAt(0).toUpperCase();
 
   if (naoAutenticado) {
     return (
@@ -457,7 +510,7 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setMostrarNovoDesafio((v) => !v)}
               className="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-3.5 py-2 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-95"
@@ -477,6 +530,29 @@ export default function HomePage() {
             >
               Atualizar
             </button>
+            {usuario && (
+              <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-1.5 pr-1.5 pl-2 shadow-lg shadow-black/10 backdrop-blur">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-cyan-400 text-sm font-bold text-slate-950 shadow-[0_0_18px_rgba(52,211,153,0.28)]">
+                  {inicialPerfil}
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <div className="max-w-36 truncate text-sm font-semibold text-slate-100">
+                    {usuario.name?.trim() || usuario.email}
+                  </div>
+                  <div className="max-w-36 truncate text-[10px] text-slate-400">
+                    {usuario.telegramLinked ? "Telegram vinculado" : usuario.email}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={sair}
+                  disabled={saindo}
+                  className="rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                >
+                  {saindo ? "Saindo..." : "Sair"}
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
