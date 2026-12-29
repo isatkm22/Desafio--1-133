@@ -1,30 +1,75 @@
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../lib/prisma";
+import { getSessionUserId } from "../../../../lib/auth";
 
-type RouteContext = {
-  params: Promise<{ numero: string }>;
-};
+const MARKED_SOURCES = new Set(["WEB", "TELEGRAM"]);
 
-export async function PATCH(_request: Request, context: RouteContext) {
-  const { numero: numeroTexto } = await context.params;
-  const numero = Number(numeroTexto);
-
-  if (!Number.isInteger(numero) || numero < 1 || numero > 133) {
-    return NextResponse.json({ error: "Número inválido." }, { status: 400 });
+export async function GET(req: Request) {
+  const userId = await getSessionUserId();
+  if (!userId) {
+    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const item = await prisma.desafioNumero.findUnique({ where: { numero } });
-  if (!item) {
-    return NextResponse.json({ error: "Número não encontrado." }, { status: 404 });
+  const { searchParams } = new URL(req.url);
+  const requestedId = searchParams.get("challengeId");
+
+  const challenge = requestedId
+    ? await prisma.challenge.findFirst({
+        where: { id: requestedId, userId },
+        include: { entries: { orderBy: { dayNumber: "asc" } } },
+      })
+    : await prisma.challenge.findFirst({
+        where: { userId, status: "ACTIVE" },
+        orderBy: { createdAt: "desc" },
+        include: { entries: { orderBy: { dayNumber: "asc" } } },
+      });
+
+  if (!challenge) {
+    return NextResponse.json(
+      { resumo: null, itens: [] },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   }
 
-  const guardado = item.status === "GUARDADO";
-  await prisma.desafioNumero.update({
-    where: { numero },
-    data: guardado
-      ? { status: "PENDENTE", guardadoEm: null, canal: null }
-      : { status: "GUARDADO", guardadoEm: new Date(), canal: "WEB" },
+  const itens = challenge.entries.map((entry) => {
+    const valor = Number(entry.amount);
+    const guardado = MARKED_SOURCES.has(entry.source);
+    return {
+      numero: entry.dayNumber,
+      valor,
+      status: guardado ? ("GUARDADO" as const) : ("PENDENTE" as const),
+    };
   });
 
-  return NextResponse.json({ ok: true });
+  const totalAlvo = itens.reduce((acc, i) => acc + i.valor, 0);
+  const guardados = itens.filter((i) => i.status === "GUARDADO");
+  const totalGuardado = guardados.reduce((acc, i) => acc + i.valor, 0);
+  const restante = Math.max(0, totalAlvo - totalGuardado);
+  const percentual =
+    totalAlvo > 0 ? Number(((totalGuardado / totalAlvo) * 100).toFixed(1)) : 0;
+
+  const statusDerivado =
+    itens.length > 0 && guardados.length === itens.length
+      ? ("COMPLETED" as const)
+      : challenge.status;
+
+  return NextResponse.json(
+    {
+      resumo: {
+        challengeId: challenge.id,
+        titulo: challenge.title,
+        inicio: challenge.startNumber,
+        fim: challenge.endNumber,
+        status: statusDerivado,
+        totalAlvo,
+        totalGuardado,
+        restante,
+        qtdGuardados: guardados.length,
+        totalItens: itens.length,
+        percentual,
+      },
+      itens,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
